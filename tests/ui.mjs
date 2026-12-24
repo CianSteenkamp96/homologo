@@ -39,7 +39,7 @@ async function open({ android = false, dark = false, start = '2026-12-23T06:30:0
             getPending: async () => ({ notifications: t.scheduled }),
             cancel: async ({ notifications: n }) => { t.scheduled = t.scheduled.filter((x) => !n.some((y) => y.id === x.id)); },
             schedule: async ({ notifications: n }) => { t.scheduled.push(...n); },
-            removeAllDeliveredNotifications: async () => {},
+            removeAllDeliveredNotifications: async () => { t.cleared = (t.cleared ?? 0) + 1; },
             createChannel: async () => {},
             addListener: (name, fn) => { t.on[name] = fn; },
           },
@@ -198,6 +198,9 @@ async function android() {
   await speakAll();
   await p.tab('library');
   await has(p, '#list', /Spoken 2 times, last today/);
+
+  const cleared = await p.page.evaluate(async () => { const n = window.fake.cleared; window.fake.on.resume(); return window.fake.cleared - n; });
+  assert.equal(cleared, 1, 'coming back to the app removes the reminder that is showing');
 
   // Android's back button: sheet, then Today, then leave
   await p.page.locator('#list .row').first().click();

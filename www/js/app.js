@@ -487,6 +487,24 @@ async function checkUpdate() {
   if ($('#shade').hidden) render();
 }
 
+/** The app is on screen again, perhaps hours later. */
+async function resume() {
+  native.clearShown();
+  if (native.isApp) {
+    const p = await native.permission();
+    if (p !== ui.perm) {
+      ui.perm = p;
+      native.syncAlarms(store.device).catch(failed);
+      if (ui.tab === 'settings') render();
+    }
+  }
+  if (await store.reload().catch(() => false)) {
+    refreshRound();
+    render();
+  } else tick();
+  checkUpdate();
+}
+
 async function init() {
   await store.open();
   round = currentRound();
@@ -499,20 +517,12 @@ async function init() {
       render();
       return true;
     },
+    onResume: resume,
   });
   if (native.isApp) ui.perm = await native.permission();
   render();
   setInterval(tick, 10_000);
-  document.addEventListener('visibilitychange', async () => {
-    if (document.hidden) return;
-    native.clearShown();
-    if (native.isApp) {
-      const p = await native.permission();
-      if (p !== ui.perm) { ui.perm = p; native.syncAlarms(store.device).catch(failed); if (ui.tab === 'settings') render(); }
-    }
-    if (await store.reload().catch(() => false)) { refreshRound(); render(); } else tick();
-    checkUpdate();
-  });
+  document.addEventListener('visibilitychange', () => document.hidden || resume());
   native.clearShown();
   native.syncAlarms(store.device).catch(failed);
   checkUpdate();

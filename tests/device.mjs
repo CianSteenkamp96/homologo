@@ -46,7 +46,8 @@ assert.equal(pending, 7, 'one alarm for each weekday');
 assert.equal(await page.locator('.box.warn').count(), 0, 'no permission warning');
 
 sh('input keyevent KEYCODE_HOME');
-const shown = () => new RegExp(`pkg=${PKG}[\\s\\S]*Time to fess up`).test(sh('dumpsys notification --noredact'));
+// only what is showing now, not the history that Android also prints
+const shown = () => new RegExp(`\\|${PKG}\\|`).test(sh('cmd notification list'));
 assert.ok(!shown(), 'not before its time');
 let at = null;
 for (let i = 0; i < 100 && !at; i++) {
@@ -63,7 +64,7 @@ sh(`am start -n ${PKG}/.MainActivity`);
 await wait(2000);
 await page.click('[data-tab=today]');
 assert.equal(await page.textContent('#stat'), '0 of 1 spoken', 'the reminder started a fresh round');
-assert.ok(!shown(), 'the reminder is gone once the app is open');
 shot('5-fresh-round');
+assert.ok(!shown(), 'the reminder is gone once the app is open');
 console.log('device ok, reminder at', at);
 await device.close();

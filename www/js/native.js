@@ -37,9 +37,10 @@ export function syncAlarms({ reminders, text }) {
 /** Remove reminders that are still showing; the app is open, so they did their job. */
 export const clearShown = () => isApp && P.LocalNotifications.removeAllDeliveredNotifications().catch(() => {});
 
-export async function start({ onReminder, onBack }) {
+export async function start({ onReminder, onBack, onResume }) {
   if (!isApp) return;
   P.LocalNotifications.addListener('localNotificationActionPerformed', onReminder);
+  P.App.addListener('resume', onResume);
   P.App.addListener('backButton', () => onBack() || P.App.minimizeApp());
   P.SystemBars?.setStyle({ style: 'DARK', bar: 'NavigationBar' }); // light icons on the dark hills
   await P.LocalNotifications.createChannel({ id: 'reminders', name: 'Reminders', importance: 4, visibility: 1 });
