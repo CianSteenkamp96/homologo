@@ -51,6 +51,7 @@ async function open({ drive = null, android = false, dark = false, start = '2026
   if (drive) await useDrive(page, drive);
   else await page.route(/google(apis)?\.com/, (r) => r.abort()); // tests never reach the real Google
   await page.goto(url);
+  await page.waitForSelector('#main > *'); // the first screen is drawn once the saved data is read
   const p = {
     page,
     text: (s) => page.locator(s).innerText(),
