@@ -14,10 +14,23 @@ const shot = (n) => writeFileSync(`shots/${n}.png`, adb('exec-out', 'screencap',
 
 sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
 sh(`am start -n ${PKG}/.MainActivity`);
-const [device] = await _android.devices({ omitDriverInstall: true });
-const page = await (await device.webView({ pkg: PKG }, { timeout: 60_000 })).page();
-page.setDefaultTimeout(20_000);
-await page.waitForSelector('.empty');
+// Connecting while the page is still loading can leave us holding a page that is gone, so give
+// the app time to start, and connect again if its first screen cannot be seen.
+let device, page;
+for (let attempt = 1; ; attempt++) {
+  await wait(8000);
+  try {
+    [device] = await _android.devices({ omitDriverInstall: true });
+    page = await (await device.webView({ pkg: PKG }, { timeout: 60_000 })).page();
+    page.setDefaultTimeout(20_000);
+    await page.waitForSelector('.empty', { timeout: 10_000 });
+    break;
+  } catch (e) {
+    if (attempt === 3) throw e;
+    console.log('connecting again:', e.message.split('\n')[0]);
+    await device?.close().catch(() => {});
+  }
+}
 await wait(1500);
 shot('1-empty');
 
