@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HomoLogo</title>
+<meta name="description" content="An app for speaking what God has said, in your own words, out loud, every day.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="app/icons/icon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:Spectral;src:url(app/fonts/spectral-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:Figtree;src:url(app/fonts/figtree-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:Figtree;font-weight:600;src:url(app/fonts/figtree-latin-600-normal.woff2) format('woff2')}
+:root{color-scheme:light dark;--ink:light-dark(#3a1c14,#fff)}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.55 Figtree,system-ui,sans-serif;color:#fff;background:light-dark(#1f4a52,#07141b)}
+h1,h2,p,ol{margin:0}
+h1{font:400 clamp(52px,12vw,84px)/1 Spectral,Georgia,serif}
+h2{font:400 26px/1.2 Spectral,Georgia,serif;margin-bottom:12px}
+a{color:inherit}
+.sky{position:relative;overflow:hidden;min-height:min(86vh,760px);color:var(--ink);background:linear-gradient(light-dark(#f4b48b,#472843),light-dark(#fdebd0,#a9553f))}
+.in{position:relative;max-width:1000px;margin:auto;padding:clamp(48px,10vh,110px) 24px 0;display:grid;gap:22px;justify-items:start}
+.in p{font-size:20px;max-width:34ch}
+.go{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
+.go a{border-radius:99px;padding:15px 26px;font-weight:600;text-decoration:none;background:light-dark(#1f4a52,#fff);color:light-dark(#fff,#12303b)}
+.go a+a{background:none;color:inherit;box-shadow:inset 0 0 0 1.5px currentColor}
+.sun{position:absolute;width:min(46vw,300px);aspect-ratio:1;border-radius:50%;background:light-dark(#fffaf0,#ffd9a0);left:64%;bottom:9%}
+.sky svg{position:absolute;left:0;bottom:-1px;width:100%;height:30%}
+.more{max-width:1000px;margin:auto;padding:24px 24px 64px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:32px 64px;align-items:start}
+ol{padding-left:1.2em;display:grid;gap:8px;max-width:56ch}
+.note{margin-top:18px;opacity:.85;max-width:56ch;font-size:16px}
+.qr{background:#fff;border-radius:20px;padding:14px;width:200px}
+.qr img{display:block;width:100%}
+.qr p{color:#12303b;font-size:14px;text-align:center;margin-top:8px}
+@media(max-width:700px){.more{grid-template-columns:minmax(0,1fr)}.qr{display:none}.sky{min-height:640px}.sun{left:50%;translate:-50%;width:210px}}
+</style>
+</head>
+<body>
+<div class="sky">
+<div class="sun"></div>
+<svg viewBox="0 0 400 260" preserveAspectRatio="none" aria-hidden="true"><path fill="light-dark(#6f9da2,#143642)" d="M0 92C70 40 130 48 200 84s130 26 200-24v200H0z"/><path fill="light-dark(#1f4a52,#07141b)" d="M0 128c90-46 170-34 240-6s110 14 160-12v150H0z"/></svg>
+<div class="in">
+<h1>HomoLogo</h1>
+<p>To speak the same thing. Write down what God has said, in your own words, then say it out loud each day.</p>
+<div class="go"><a href="https://github.com/CianSteenkamp96/homologo/releases/latest/download/homologo.apk">Download for Android</a><a href="app/">Use in browser</a></div>
+</div>
+</div>
+<div class="more">
+<div>
+<h2>Installing on Android</h2>
+<ol>
+<li>Tap <b>Download for Android</b> and open the file when it has downloaded.</li>
+<li>Android asks whether your browser may install apps. Allow it, then go back and tap <b>Install</b>.</li>
+<li>If Play Protect asks, choose to install anyway. The app doesn’t come from the Play Store, so Google doesn’t know it.</li>
+</ol>
+<p class="note">On an iPhone or a computer, choose <b>Use in browser</b>. Everything works there except the daily reminders.</p>
+<p class="note">It’s free, has no account and no ads, and your confessions stay on your own device. <a href="https://github.com/CianSteenkamp96/homologo">Source code</a></p>
+</div>
+<div class="qr"><img src="qr.svg" alt="QR code for this page"><p>Scan to open this page on your phone</p></div>
+</div>
+</body>
+</html>

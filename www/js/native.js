@@ -1,0 +1,60 @@
+// Everything that only exists in the Android app. In a browser these do nothing.
+// Capacitor puts its plugins on window, so no build step is needed.
+
+import { alarmsFor } from './model.js';
+
+const cap = window.Capacitor;
+export const isApp = cap?.isNativePlatform?.() === true;
+const P = cap?.Plugins ?? {};
+
+/** 'granted', 'denied' or 'prompt'. With ask, Android may show its question. */
+export async function permission(ask = false) {
+  if (!isApp) return 'denied';
+  const r = await (ask ? P.LocalNotifications.requestPermissions() : P.LocalNotifications.checkPermissions());
+  return r.display === 'prompt-with-rationale' ? 'prompt' : r.display;
+}
+
+let queue = Promise.resolve();
+/** Make Android's alarms match the reminders. */
+export function syncAlarms({ reminders, text }) {
+  if (!isApp) return queue;
+  const list = alarmsFor(reminders).map(({ id, on }) => ({
+    id,
+    title: text,
+    body: '',
+    channelId: 'reminders',
+    schedule: { on, allowWhileIdle: true },
+  }));
+  queue = queue.catch(() => {}).then(async () => {
+    const N = P.LocalNotifications;
+    const { notifications } = await N.getPending();
+    if (notifications.length) await N.cancel({ notifications: notifications.map(({ id }) => ({ id })) });
+    if (list.length && (await permission()) === 'granted') await N.schedule({ notifications: list });
+  });
+  return queue;
+}
+
+/** Remove reminders that are still showing; the app is open, so they did their job. */
+export const clearShown = () => isApp && P.LocalNotifications.removeAllDeliveredNotifications().catch(() => {});
+
+export async function start({ onReminder, onBack }) {
+  if (!isApp) return;
+  P.LocalNotifications.addListener('localNotificationActionPerformed', onReminder);
+  P.App.addListener('backButton', () => onBack() || P.App.minimizeApp());
+  P.SystemBars?.setStyle({ style: 'DARK', bar: 'NavigationBar' }); // light icons on the dark hills
+  await P.LocalNotifications.createChannel({ id: 'reminders', name: 'Reminders', importance: 4, visibility: 1 });
+}
+
+/** Hand a text file to the person: Android's share menu, or a download in a browser. */
+export async function giveFile(name, data) {
+  if (isApp) {
+    const { uri } = await P.Filesystem.writeFile({ path: name, data, directory: 'CACHE', encoding: 'utf8' });
+    await P.Share.share({ title: name, files: [uri] }).catch(() => {}); // closing the menu counts as an error
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}

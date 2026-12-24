@@ -1,0 +1,69 @@
+// Runs on an Android emulator (see .github/workflows/android.yml) with the debug APK installed.
+// It sets a real reminder two minutes ahead and waits for Android to show it.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { _android } from 'playwright';
+
+const PKG = 'io.github.ciansteenkamp96.homologo';
+const adb = (...a) => execFileSync('adb', a, { maxBuffer: 64e6 });
+const sh = (c) => adb('shell', c).toString().trim();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+mkdirSync('shots', { recursive: true });
+const shot = (n) => writeFileSync(`shots/${n}.png`, adb('exec-out', 'screencap', '-p'));
+
+sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
+sh(`am start -n ${PKG}/.MainActivity`);
+const [device] = await _android.devices({ omitDriverInstall: true });
+const page = await (await device.webView({ pkg: PKG }, { timeout: 60_000 })).page();
+page.setDefaultTimeout(20_000);
+await page.waitForSelector('.empty');
+await wait(1500);
+shot('1-empty');
+
+await page.click('[data-do=new]');
+await page.fill('#words', 'The Lord is my shepherd. I have everything I need today.');
+await page.fill('#ref', 'Ps 23:1');
+await page.click('[data-do=save]');
+await page.locator('[data-do=speak]').first().click();
+await page.waitForFunction(() => /That’s all/.test(document.querySelector('#stat').textContent));
+await wait(4000);
+shot('2-spoken');
+
+await page.click('[data-tab=settings]');
+await page.click('[data-do=remAdd]');
+const time = await page.evaluate(() => {
+  const d = new Date(Date.now() + 2 * 60_000);
+  const el = document.querySelector('[data-time]');
+  el.value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return el.value;
+});
+await wait(1500);
+shot('3-settings');
+const pending = await page.evaluate(async () => (await window.Capacitor.Plugins.LocalNotifications.getPending()).notifications.length);
+assert.equal(pending, 7, 'one alarm for each weekday');
+assert.equal(await page.locator('.box.warn').count(), 0, 'no permission warning');
+
+sh('input keyevent KEYCODE_HOME');
+const shown = () => new RegExp(`pkg=${PKG}[\\s\\S]*Time to fess up`).test(sh('dumpsys notification --noredact'));
+assert.ok(!shown(), 'not before its time');
+let at = null;
+for (let i = 0; i < 100 && !at; i++) {
+  await wait(2000);
+  if (shown()) at = sh('date +%H:%M');
+}
+assert.equal(at, time, 'the reminder shows in the minute it was set for');
+sh('cmd statusbar expand-notifications');
+await wait(2000);
+shot('4-reminder');
+sh('cmd statusbar collapse');
+
+sh(`am start -n ${PKG}/.MainActivity`);
+await wait(2000);
+await page.click('[data-tab=today]');
+assert.equal(await page.textContent('#stat'), '0 of 1 spoken', 'the reminder started a fresh round');
+assert.ok(!shown(), 'the reminder is gone once the app is open');
+shot('5-fresh-round');
+console.log('device ok, reminder at', at);
+await device.close();

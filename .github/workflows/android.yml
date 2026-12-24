@@ -1,0 +1,88 @@
+# Tests the app, builds it, and waits for a real reminder on an emulator.
+# A version tag (v1.2.3) also publishes the signed APK as a GitHub release.
+name: Android
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:ui
+
+  device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci && npx cap sync android
+      - run: ./gradlew assembleDebug --console=plain
+        working-directory: android
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          script: |
+            adb install android/app/build/outputs/apk/debug/app-debug.apk
+            node tests/device.mjs || { adb exec-out screencap -p > shots/failed.png; adb logcat -d | grep -iE "homologo|capacitor|AndroidRuntime" | tail -80; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screenshots, path: shots }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, device]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag must match package.json
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci && npx cap sync android
+      - name: Build and sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_FILE: ${{ runner.temp }}/homologo.p12
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "The signing key is missing from the repo secrets"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          (cd android && ./gradlew assembleRelease --console=plain)
+          rm "$KEYSTORE_FILE"
+          cp android/app/build/outputs/apk/release/app-release.apk homologo.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs homologo.apk
+      - run: gh release create "$GITHUB_REF_NAME" homologo.apk --title "HomoLogo ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

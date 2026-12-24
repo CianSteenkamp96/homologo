@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.ciansteenkamp96.homologo",
+  "appName": "HomoLogo",
+  "webDir": "www",
+  "plugins": {
+    "SystemBars": { "initialViewportFitValueHint": "cover" },
+    "LocalNotifications": { "smallIcon": "ic_stat_sun", "iconColor": "#1f4a52" }
+  }
+}

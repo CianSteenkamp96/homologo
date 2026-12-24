@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+_site/
+*.apk
+# never commit keys
+*.p12
+*.jks
+*.keystore
+*.env
+client_secret*.json
+shots/
