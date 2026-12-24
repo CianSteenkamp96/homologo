@@ -45,6 +45,10 @@ const pending = await page.evaluate(async () => (await window.Capacitor.Plugins.
 assert.equal(pending, 7, 'one alarm for each weekday');
 assert.equal(await page.locator('.box.warn').count(), 0, 'no permission warning');
 
+// Google sign-in cannot be tested without an account, but the bridge to it must be there and must not open a screen by itself
+const auth = await page.evaluate(() => window.Capacitor.Plugins.DriveAuth.authorize({ interactive: false }).then(() => 'token', (e) => e.code ?? e.message));
+assert.match(auth, /^(TAP|FAILED)$/, 'Drive access answers');
+
 sh('input keyevent KEYCODE_HOME');
 // only what is showing now, not the history that Android also prints
 const shown = () => new RegExp(`\\|${PKG}\\|`).test(sh('cmd notification list'));

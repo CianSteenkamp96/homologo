@@ -19,12 +19,12 @@ const shots = process.env.SHOTS;
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 const errors = [];
 
-async function open({ android = false, dark = false, start = '2026-12-23T06:30:00' } = {}) {
+async function open({ drive = null, android = false, dark = false, start = '2026-12-23T06:30:00' } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 780 }, colorScheme: dark ? 'dark' : 'light', hasTouch: true, serviceWorkers: 'block' });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (c) => c.type() === 'error' && errors.push(c.text()));
+  page.on('console', (c) => c.type() === 'error' && !/Failed to load resource/.test(c.text()) && errors.push(c.text()));
   await page.clock.install({ time: new Date(start) });
   if (android) {
     await page.route('https://api.github.com/**', (r) => r.fulfill({ json: { tag_name: 'v9.0.0' } }));
@@ -48,6 +48,7 @@ async function open({ android = false, dark = false, start = '2026-12-23T06:30:0
       };
     });
   }
+  if (drive) await useDrive(page, drive);
   await page.goto(url);
   const p = {
     page,
@@ -224,6 +225,114 @@ async function android() {
   await q.close();
 }
 
+/** A pretend Google: one file per account, and a sign-in that picks `drive.next`. */
+async function useDrive(page, drive) {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+  await page.route('**/js/config.js', async (r) => {
+    const body = await readFile(new URL('../www/js/config.js', import.meta.url), 'utf8');
+    r.fulfill({ contentType: 'text/javascript', body: body.replace(/GOOGLE_CLIENT_ID = '.*'/, "GOOGLE_CLIENT_ID = 'test'") });
+  });
+  await page.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'text/javascript', body: `
+    window.google = { accounts: { oauth2: { initTokenClient: (o) => ({ requestAccessToken: async (q) => {
+      const who = q.login_hint ?? await (await fetch('https://www.googleapis.com/next')).text();
+      o.callback({ access_token: who, expires_in: 3600 });
+    } }) } } };` }));
+  await page.route('https://www.googleapis.com/**', (r) => {
+    const req = r.request();
+    const at = new URL(req.url());
+    const send = (x, status = 200) => r.fulfill({ status, headers: cors, body: typeof x === 'string' ? x : JSON.stringify(x) });
+    if (req.method() === 'OPTIONS') return send('');
+    if (at.pathname === '/next') return send(drive.next);
+    if (drive.down) return send({}, 500);
+    const who = req.headers().authorization?.replace('Bearer ', '');
+    if (!who || drive.expired) return send({}, 401);
+    if (at.pathname.endsWith('/about')) return send({ user: { emailAddress: who } });
+    if (at.pathname === '/drive/v3/files') return send({ files: drive[who] ? [{ id: who }] : [] });
+    if (req.method() === 'POST') { drive[who] = req.postData().split('\r\n\r\n')[2].split('\r\n--')[0]; return send({ id: who }); }
+    if (req.method() === 'PATCH') { drive.writes = (drive.writes ?? 0) + 1; drive[who] = req.postData(); return send({ id: who }); }
+    return drive[who] ? send(drive[who]) : send({}, 404);
+  });
+}
+async function driveSync() {
+  const drive = { next: 'me@example.com' };
+  const inDrive = (who = 'me@example.com') => JSON.parse(drive[who]);
+  const sync = async (p) => { await p.tab('settings'); await p.tap('syncNow'); await has(p, '#sync', /^Synced at/); };
+
+  // the first device creates the file
+  const a = await open({ drive, start: '2026-12-23T08:00:00' });
+  await a.write('From the first device', 'Ps 1');
+  await a.write('Second one');
+  await a.tab('settings');
+  await a.tap('signIn');
+  await has(a, '#sync', /^Synced at/);
+  assert.equal(inDrive().items.length, 2);
+  await a.page.locator('#sync').scrollIntoViewIfNeeded();
+  await a.shot('sync');
+
+  // the second device has its own words; both end up on both, and Today comes from Drive
+  const b = await open({ drive, start: '2026-12-23T09:00:00' });
+  await b.write('From the second device');
+  await b.tab('settings');
+  await b.tap('signIn');
+  await has(b, '#sync', /^Synced at/);
+  await b.tab('today');
+  assert.deepEqual(await b.slots(), ['From the first device', 'Second one', null]);
+  await b.tab('library');
+  await has(b, '#stat', /^3 confessions$/);
+
+  // a change syncs by itself after a moment; a deletion travels and stays gone
+  await b.page.locator('#list .row', { hasText: 'Second one' }).click();
+  await b.tap('delete');
+  await b.page.clock.runFor(2500);
+  await b.page.waitForFunction(() => true);
+  for (let i = 0; i < 40 && inDrive().items.filter((x) => !x.gone).length !== 2; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(inDrive().items.filter((x) => !x.gone).length, 2);
+  assert.ok(!drive['me@example.com'].includes('Second one'), 'the words of a deleted confession leave Drive');
+  await a.page.clock.setFixedTime(new Date('2026-12-23T09:10:00'));
+  await sync(a);
+  await a.tab('library');
+  await has(a, '#stat', /^2 confessions$/);
+
+  // nothing new: Drive is not written again
+  const writes = drive.writes;
+  await sync(a);
+  assert.equal(drive.writes, writes);
+
+  // Drive is down, then access has run out: say so, lose nothing
+  drive.down = true;
+  await a.tap('syncNow');
+  await has(a, '#sync', /error 500/);
+  drive.down = false;
+  drive.expired = true;
+  await a.tap('syncNow');
+  await has(a, '#sync', /Paused/);
+  assert.equal(await a.page.locator('nav .new').count(), 1);
+  drive.expired = false;
+  await a.tap('syncNow');
+  await has(a, '#sync', /^Synced at/);
+
+  // a file this version cannot read is left alone
+  const good = drive['me@example.com'];
+  drive['me@example.com'] = '{"app":"homologo","version":2,"items":[],"said":[]}';
+  await a.tap('syncNow');
+  await has(a, '#sync', /newer version/);
+  assert.match(drive['me@example.com'], /"version":2/);
+  drive['me@example.com'] = good;
+
+  // another account: asks first, and can start clean
+  await a.tap('signOut');
+  await a.tap('leave');
+  drive.next = 'you@example.com';
+  await a.tap('signIn');
+  await has(a, '#sheet', /synced with me@example\.com/);
+  await a.tap('freshAccount');
+  await has(a, '#sync', /^Synced at/);
+  assert.equal(inDrive('you@example.com').items.length, 0);
+  assert.equal(inDrive().items.filter((x) => !x.gone).length, 2);
+  await a.close();
+  await b.close();
+}
+
 async function look(dark) {
   const p = await open({ android: true, dark });
   const n = dark ? 'dark' : 'light';
@@ -254,7 +363,7 @@ async function look(dark) {
   await p.close();
 }
 
-const results = await Promise.allSettled([web(), android(), look(false), look(true)]);
+const results = await Promise.allSettled([web(), android(), driveSync(), look(false), look(true)]);
 await browser.close();
 server.close();
 const failed = results.filter((r) => r.status === 'rejected').map((r) => r.reason);

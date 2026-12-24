@@ -2,10 +2,12 @@ import { APP_VERSION, DEFAULT_TEXT, MAX_SLOTS, REPO } from './config.js';
 import * as m from './model.js';
 import * as store from './store.js';
 import * as native from './native.js';
+import * as drive from './drive.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const DAY = 86_400_000;
+const PRIVACY = 'https://ciansteenkamp96.github.io/homologo/privacy.html';
 const now = () => Date.now();
 
 // What is on screen. The confessions themselves live in the store.
@@ -13,6 +15,7 @@ const ui = { tab: 'today', cur: 0, q: '', sort: 'new', perm: 'granted', update: 
 let round = 0; // when the current round began
 let undoTo = null;
 let toastTimer, moveOn;
+let pendingStart = () => {};
 
 // ---------- small helpers
 
@@ -161,6 +164,29 @@ function reminderSettings() {
     h('input', { class: 'f', id: 'text', maxlength: 80, 'aria-label': 'Reminder text', placeholder: DEFAULT_TEXT, value: text }),
   ];
 }
+function syncSettings() {
+  if (!drive.configured) return null;
+  const { email, status, error, last } = drive.state;
+  if (!email) {
+    return [
+      h('h2', {}, 'Sync'),
+      btn('Sign in with Google', 'signIn', { class: 'ghost' }),
+      h('p', { class: 'hint' }, 'Keeps your confessions the same on all your devices, through your own Google Drive. The app can only see its own hidden file there. ', h('a', { href: PRIVACY, target: '_blank', rel: 'noopener' }, 'Privacy')),
+    ];
+  }
+  const text = {
+    syncing: 'Syncing…',
+    tap: 'Paused. Google wants you to confirm that it’s you.',
+    error: error || 'The last sync did not work.',
+    idle: last ? `Synced ${dayStart(last) === dayStart(now()) ? `at ${clock(new Date(last))}` : `on ${new Date(last).toLocaleDateString('en', { day: 'numeric', month: 'long' })}`}` : 'Not synced yet',
+  }[status];
+  return [
+    h('h2', {}, 'Sync'),
+    h('div', { class: 'box warn' },
+      h('div', {}, h('div', { style: 'overflow-wrap:anywhere' }, email), h('p', { class: 'hint', id: 'sync' }, text)),
+      h('div', { class: 'btns' }, btn(status === 'tap' ? 'Continue' : 'Sync now', 'syncNow', { class: 'ghost' }), btn('Sign out', 'signOut'))),
+  ];
+}
 const settingsScreen = () => [
   header('Settings', null, false),
   h('div', { class: 'scr' },
@@ -174,13 +200,16 @@ const settingsScreen = () => [
         btn('+', 'more', { class: 'ic', 'aria-label': 'More', disabled: store.doc.focus.slots.length >= MAX_SLOTS }))),
     h('h2', {}, 'Reminders'),
     reminderSettings(),
+    syncSettings(),
     h('h2', {}, 'Backup'),
     h('div', { class: 'btns' }, btn('Export', 'export', { class: 'ghost' }), btn('Import', 'import', { class: 'ghost' })),
     h('input', { type: 'file', id: 'file', accept: '.json,application/json', hidden: true }),
-    h('p', { class: 'hint' }, 'Your confessions are kept only on this device. Export a copy now and then, or to move them to another one.'),
+    h('p', { class: 'hint' }, drive.state.email ? 'You can also export a copy to keep yourself.' : 'Your confessions are kept only on this device. Export a copy now and then, or to move them to another one.'),
     h('p', { class: 'hint' }, `HomoLogo ${APP_VERSION}`)),
 ];
 
+/** Is sync waiting for the person? Then the Settings tab gets a dot. */
+const needsLook = () => drive.configured && drive.state.status === 'tap';
 const SCREENS = { today: todayScreen, library: libraryScreen, settings: settingsScreen };
 function render() {
   clearTimeout(moveOn);
@@ -190,7 +219,7 @@ function render() {
   main.replaceChildren(...SCREENS[ui.tab]().filter(Boolean));
   if (scroll) $('.scr').scrollTop = scroll;
   $('#nav').replaceChildren(...Object.keys(SCREENS).map((t) =>
-    h('button', { type: 'button', 'data-tab': t, 'aria-current': ui.tab === t ? 'page' : null, class: t === 'settings' && ui.update ? 'new' : null }, icon(t), t[0].toUpperCase() + t.slice(1))));
+    h('button', { type: 'button', 'data-tab': t, 'aria-current': ui.tab === t ? 'page' : null, class: t === 'settings' && (ui.update || needsLook()) ? 'new' : null }, icon(t), t[0].toUpperCase() + t.slice(1))));
   const pan = $('#pan');
   if (pan) {
     ui.cur = Math.min(ui.cur, m.slotsOf(store.doc).length - 1);
@@ -244,6 +273,7 @@ function closeSheet() {
   const was = !$('#shade').hidden;
   $('#shade').hidden = true;
   $('#sheet').replaceChildren();
+  if (stale) { stale = false; render(); }
   return was;
 }
 function toast(text, undo = false) {
@@ -254,6 +284,7 @@ function toast(text, undo = false) {
 }
 const failed = (e) => { console.error(e); toast('That could not be saved. Please try again.'); };
 function setDoc(d) {
+  syncSoon();
   if (undoTo) { undoTo = null; $('#toast').hidden = true; } // undo only ever takes back the last thing
   store.setDoc(d).catch(failed);
 }
@@ -350,6 +381,39 @@ function tick() {
   if (refreshRound() && ui.tab === 'today') { ui.cur = 0; render(); }
 }
 
+// ---------- sync
+
+let syncTimer;
+let again = false;
+let stale = false; // something arrived while a sheet was open
+function syncSoon(delay = 2000) {
+  if (!drive.configured || !drive.state.email) return;
+  again = true;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncNow(), delay);
+}
+async function syncNow(interactive = false) {
+  if (drive.state.status === 'syncing') return; // `again` makes it run once more
+  clearTimeout(syncTimer);
+  again = false;
+  const result = await drive.sync(() => store.doc, interactive);
+  if (result) {
+    // Merge once more: the person may have tapped something while Google was answering.
+    const mine = result.first && result.doc.focus.slots.some(Boolean) ? { ...store.doc, focus: result.doc.focus } : store.doc;
+    const next = m.mergeDocs(mine, result.doc);
+    if (!m.sameDocs(next, store.doc)) {
+      await store.setDoc(next).catch(failed);
+      if ($('#shade').hidden) render();
+      else stale = true;
+    }
+  }
+  if (again && drive.state.status === 'idle') syncSoon(300);
+}
+drive.watch(() => {
+  if (ui.tab === 'settings' && $('#shade').hidden && document.activeElement?.tagName !== 'INPUT') render();
+  $('#nav [data-tab=settings]')?.classList.toggle('new', Boolean(ui.update) || needsLook());
+});
+
 // ---------- what the buttons do
 
 const ACTIONS = {
@@ -418,6 +482,45 @@ const ACTIONS = {
     render();
     if (ui.perm === 'granted') native.syncAlarms(store.device).catch(failed);
   },
+  async signIn() {
+    try {
+      const email = await drive.signIn();
+      const before = drive.lastAccount();
+      const start = () => { drive.connect(email); return syncNow(); };
+      if (!before || before === email || !m.liveItems(store.doc).length) return start();
+      pendingStart = start;
+      openSheet(
+        h('h2', {}, 'A different account'),
+        h('p', {}, `The confessions on this device were synced with ${before}. What should happen with them?`),
+        option('', `Add them to ${email}`, '', 'joinAccount'),
+        option('', 'Remove them from this device', `They stay in the Drive of ${before}`, 'freshAccount'),
+        option('', 'Cancel', '', 'close'));
+    } catch (e) { toast(e.message); }
+  },
+  joinAccount() { closeSheet(); pendingStart(); },
+  async freshAccount() {
+    closeSheet();
+    drive.forgetLastAccount();
+    await store.setDoc(m.newDoc()).catch(failed);
+    pendingStart();
+  },
+  syncNow: () => syncNow(true),
+  signOut: () => openSheet(
+    h('h2', {}, 'Sign out?'),
+    h('p', {}, 'Your copy in Google Drive stays, and your other devices keep syncing.'),
+    option('', 'Sign out, keep my confessions here', '', 'leave'),
+    option('', 'Sign out and remove them from this device', drive.state.status === 'idle' ? '' : 'The last sync did not finish, so recent changes may be lost', 'leaveClean'),
+    option('', 'Cancel', '', 'close')),
+  leave() { clearTimeout(syncTimer); drive.signOut(); closeSheet(); render(); },
+  async leaveClean() {
+    clearTimeout(syncTimer);
+    drive.signOut();
+    drive.forgetLastAccount();
+    undoTo = null;
+    await store.setDoc(m.newDoc()).catch(failed);
+    closeSheet();
+    render();
+  },
   export: () =>
     native.giveFile(`homologo-${new Date().toLocaleDateString('sv')}.json`, JSON.stringify(m.exportDoc(store.doc, now()), null, 1))
       .catch(() => toast('The export did not work. Please try again.')),
@@ -441,6 +544,7 @@ document.addEventListener('click', (e) => {
   if (b.dataset.tab) {
     ui.tab = b.dataset.tab;
     refreshRound();
+    if (ui.tab === 'settings') drive.prepare().catch(() => {});
     return render();
   }
   ACTIONS[b.dataset.do]?.({ id: b.dataset.id, i: Number(b.dataset.i) });
@@ -503,6 +607,7 @@ async function resume() {
     render();
   } else tick();
   checkUpdate();
+  syncSoon(300);
 }
 
 async function init() {
@@ -522,10 +627,15 @@ async function init() {
   if (native.isApp) ui.perm = await native.permission();
   render();
   setInterval(tick, 10_000);
-  document.addEventListener('visibilitychange', () => document.hidden || resume());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) resume();
+    else if (again) syncNow(); // send the last changes before Android puts the app to sleep
+  });
   native.clearShown();
   native.syncAlarms(store.device).catch(failed);
   checkUpdate();
+  syncSoon(300);
+  addEventListener('online', () => syncSoon(300));
   navigator.storage?.persist?.().catch(() => {});
   if (!native.isApp && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

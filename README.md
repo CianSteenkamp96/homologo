@@ -16,7 +16,7 @@
 
 ## Your data
 
-Confessions are stored only on your device. Settings → Export makes a copy you can keep or import elsewhere. Once a day the Android app asks GitHub whether there is a newer version; nothing about you is sent.
+Confessions are stored only on your device. Settings → Export makes a copy you can keep or import elsewhere. Drive sync is optional and only appears once it has been set up ([SETUP-GOOGLE.md](SETUP-GOOGLE.md)); it uses a hidden folder in your own Google Drive. Once a day the Android app asks GitHub whether there is a newer version; nothing about you is sent.
 
 ## For developers
 
@@ -26,6 +26,7 @@ Plain HTML, CSS and JavaScript in `www/`, with no build step. [Capacitor](https:
 |---|---|
 | `www/js/model.js` | all the rules, as pure functions |
 | `www/js/native.js` | everything that only exists on Android |
+| `www/js/drive.js` | sync through Google Drive |
 | `site/` | the welcome page |
 | `npm run serve` | the app on <http://localhost:8000> |
 | `npm test` | the rules |

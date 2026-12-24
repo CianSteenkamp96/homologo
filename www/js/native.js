@@ -46,6 +46,10 @@ export async function start({ onReminder, onBack, onResume }) {
   await P.LocalNotifications.createChannel({ id: 'reminders', name: 'Reminders', importance: 4, visibility: 1 });
 }
 
+/** Access to the app's own folder in Google Drive. An error with code TAP means: ask again from a tap. */
+export const driveToken = async (email, interactive) => (await P.DriveAuth.authorize({ email, interactive })).token;
+export const clearDriveToken = (token) => P.DriveAuth.clearToken({ token }).catch(() => {});
+
 /** Hand a text file to the person: Android's share menu, or a download in a browser. */
 export async function giveFile(name, data) {
   if (isApp) {

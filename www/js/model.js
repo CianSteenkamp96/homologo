@@ -187,6 +187,19 @@ export const mergeDocs = (a, b) => ({
   focus: b.focus.updatedAt > a.focus.updatedAt ? b.focus : a.focus,
 });
 
+/** Do both hold the same records in the same state? */
+export function sameDocs(a, b) {
+  const same = (x, y) => {
+    const byId = new Map(x.map((r) => [r.id, r]));
+    return x.length === y.length && y.every((r) => byId.get(r.id)?.updatedAt === r.updatedAt && byId.get(r.id).gone === r.gone);
+  };
+  return same(a.items, b.items) && same(a.said, b.said) && a.focus.updatedAt === b.focus.updatedAt
+    && JSON.stringify(a.focus.slots) === JSON.stringify(b.focus.slots);
+}
+
+/** What goes to Drive: like an export, but with the markers of deleted records. */
+export const syncFile = (doc, now) => ({ app: 'homologo', version: 1, savedAt: new Date(now).toISOString(), ...doc });
+
 export const exportDoc = (doc, now) => ({
   app: 'homologo',
   version: 1,
