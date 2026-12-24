@@ -16,7 +16,7 @@
 
 ## Your data
 
-Confessions are stored only on your device. Settings → Export makes a copy you can keep or import elsewhere. Drive sync is optional and only appears once it has been set up ([SETUP-GOOGLE.md](SETUP-GOOGLE.md)); it uses a hidden folder in your own Google Drive. Once a day the Android app asks GitHub whether there is a newer version; nothing about you is sent.
+Confessions are stored on your device. Settings → Export makes a copy you can keep or import elsewhere. Or sign in with Google to keep your devices the same, through a hidden folder in your own Google Drive that only this app can see. That is optional, and there is no server in between. Once a day the Android app asks GitHub whether there is a newer version; nothing about you is sent.
 
 ## For developers
 
@@ -33,6 +33,8 @@ Plain HTML, CSS and JavaScript in `www/`, with no build step. [Capacitor](https:
 | `npm run test:ui` | a click-through in a browser (`npx playwright install chromium` first) |
 
 Each push builds the app and waits for a real reminder on an Android emulator.
+
+**Google sign-in** was set up once, as described in [SETUP-GOOGLE.md](SETUP-GOOGLE.md).
 
 **To release:** set the version in `package.json` and `www/js/config.js`, commit, then `git tag v1.2.3 && git push origin main v1.2.3`. GitHub signs the APK with the key in the repo secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`. Android only accepts updates signed with that same key.
 
