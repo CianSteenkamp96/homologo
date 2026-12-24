@@ -41,4 +41,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Reminders at the exact minute. Android 13+ grants USE_EXACT_ALARM without asking. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Updating the app from its own Settings screen. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 </manifest>

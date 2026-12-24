@@ -1,7 +1,7 @@
 apply plugin: 'com.android.application'
 
-// One version for everything: package.json.
-def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+// One version for everything: package.json. The emulator test passes -PappVersion to make an "update".
+def appVersion = findProperty('appVersion') ?: new groovy.json.JsonSlurper().parse(file('../../package.json')).version
 def (major, minor, patch) = appVersion.tokenize('.')*.toInteger()
 
 android {

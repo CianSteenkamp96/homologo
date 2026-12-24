@@ -19,7 +19,7 @@ const shots = process.env.SHOTS;
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 const errors = [];
 
-async function open({ drive = null, android = false, dark = false, start = '2026-12-23T06:30:00' } = {}) {
+async function open({ release = 'v9.0.0', drive = null, android = false, dark = false, start = '2026-12-23T06:30:00' } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 780 }, colorScheme: dark ? 'dark' : 'light', hasTouch: true, serviceWorkers: 'block' });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
@@ -27,7 +27,7 @@ async function open({ drive = null, android = false, dark = false, start = '2026
   page.on('console', (c) => c.type() === 'error' && !/Failed to load resource/.test(c.text()) && errors.push(c.text()));
   await page.clock.install({ time: new Date(start) });
   if (android) {
-    await page.route('https://api.github.com/**', (r) => r.fulfill({ json: { tag_name: 'v9.0.0' } }));
+    await page.route('https://api.github.com/**', (r) => r.fulfill({ json: { tag_name: release } }));
     await page.addInitScript(() => {
       const t = (window.fake = { scheduled: [], permission: 'prompt', answer: 'granted', on: {} });
       window.Capacitor = {
@@ -42,6 +42,10 @@ async function open({ drive = null, android = false, dark = false, start = '2026
             removeAllDeliveredNotifications: async () => { t.cleared = (t.cleared ?? 0) + 1; },
             createChannel: async () => {},
             addListener: (name, fn) => { t.on[name] = fn; },
+          },
+          Updater: {
+            addListener: async (name, fn) => { t.percent = fn; return { remove: () => { t.percent = null; } }; },
+            install: ({ url }) => new Promise((_, no) => { t.url = url; t.fail = (code) => no(Object.assign(new Error(code), { code })); }),
           },
           App: { addListener: (name, fn) => { t.on[name] = fn; }, minimizeApp: () => { t.minimized = true; } },
         },
@@ -167,6 +171,16 @@ async function android() {
   await p.write('God has given me power, love and a sound mind.');
   await p.tab('settings');
   await has(p, '.scr', /Version 9\.0\.0 is ready/);
+  await p.tap('update');
+  await p.page.waitForFunction(() => window.fake.fail);
+  assert.match(await p.page.evaluate(() => window.fake.url), /\/homologo\/releases\/latest\/download\/homologo\.apk$/);
+  await p.page.evaluate(() => window.fake.percent({ percent: 40 }));
+  await has(p, '#updating', /40%/);
+  await p.shot('update');
+  assert.ok(await p.page.locator('[data-do=update]').isDisabled(), 'one download at a time');
+  await p.page.evaluate(() => window.fake.fail('ALLOW'));
+  await has(p, '#toast', /install updates/);
+  assert.ok(await p.page.locator('[data-do=update]').isEnabled(), 'it can be tried again');
   assert.equal(await p.page.locator('.days').count(), 0, 'no reminders until you add one');
   await p.tap('remAdd');
   await p.page.waitForFunction(() => window.fake.scheduled.length === 7);
@@ -218,12 +232,14 @@ async function android() {
   await p.close();
 
   // notifications refused: say so, and do not pretend
-  const q = await open({ android: true });
+  const q = await open({ android: true, release: 'v1.0.0' });
   await q.page.evaluate(() => { window.fake.answer = 'denied'; });
   await q.tab('settings');
   await q.tap('remAdd');
   await q.page.waitForSelector('.box.warn >> text=Android is blocking');
   assert.equal(await q.page.evaluate(() => window.fake.scheduled.length), 0);
+  await q.tap('checkUpdate');
+  await has(q, '#toast', /newest version/);
   await q.close();
 }
 

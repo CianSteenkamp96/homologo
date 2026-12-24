@@ -50,6 +50,12 @@ export async function start({ onReminder, onBack, onResume }) {
 export const driveToken = async (email, interactive) => (await P.DriveAuth.authorize({ email, interactive })).token;
 export const clearDriveToken = (token) => P.DriveAuth.clearToken({ token }).catch(() => {});
 
+/** Download the newest version and let Android install it over this one. Android closes the app when it works. */
+export async function update(url, onPercent) {
+  const listener = await P.Updater.addListener('progress', ({ percent }) => onPercent(percent));
+  try { await P.Updater.install({ url }); } finally { listener.remove(); }
+}
+
 /** Hand a text file to the person: Android's share menu, or a download in a browser. */
 export async function giveFile(name, data) {
   if (isApp) {

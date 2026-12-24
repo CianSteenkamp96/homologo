@@ -35,7 +35,11 @@ jobs:
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - run: npm ci && npx cap sync android
-      - run: ./gradlew assembleDebug --console=plain
+      - name: Build the app, and a newer version for it to update to
+        run: |
+          ./gradlew assembleDebug --console=plain -PappVersion=99.0.0
+          mv app/build/outputs/apk/debug/app-debug.apk ../update.apk
+          ./gradlew assembleDebug --console=plain
         working-directory: android
       - name: Let the emulator use hardware acceleration
         run: |
@@ -50,7 +54,7 @@ jobs:
           disable-animations: false
           script: |
             adb install android/app/build/outputs/apk/debug/app-debug.apk
-            node tests/device.mjs || { adb exec-out screencap -p > shots/failed.png; adb logcat -d | grep -iE "homologo|capacitor|AndroidRuntime" | tail -80; exit 1; }
+            UPDATE_APK=update.apk node tests/device.mjs || { adb exec-out screencap -p > shots/failed.png; adb logcat -d | grep -iE "homologo|capacitor|AndroidRuntime" | tail -80; exit 1; }
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: screenshots, path: shots }

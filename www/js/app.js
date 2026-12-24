@@ -11,7 +11,7 @@ const PRIVACY = 'https://ciansteenkamp96.github.io/homologo/privacy.html';
 const now = () => Date.now();
 
 // What is on screen. The confessions themselves live in the store.
-const ui = { tab: 'today', cur: 0, q: '', sort: 'new', perm: 'granted', update: null };
+const ui = { tab: 'today', cur: 0, q: '', sort: 'new', perm: 'granted', update: null, updating: null };
 let round = 0; // when the current round began
 let undoTo = null;
 let toastTimer, moveOn;
@@ -187,10 +187,13 @@ function syncSettings() {
       h('div', { class: 'btns' }, btn(status === 'tap' ? 'Continue' : 'Sync now', 'syncNow', { class: 'ghost' }), btn('Sign out', 'signOut'))),
   ];
 }
+const UPDATE_HINT = 'The app closes to finish. Open it again afterwards; everything stays as it is.';
 const settingsScreen = () => [
   header('Settings', null, false),
   h('div', { class: 'scr' },
-    ui.update ? h('div', { class: 'box warn' }, h('p', {}, `Version ${ui.update} is ready.`), h('a', { href: `https://github.com/${REPO}/releases/latest/download/homologo.apk`, target: '_blank', rel: 'noopener' }, 'Download the update')) : null,
+    ui.update ? h('div', { class: 'box warn' },
+      h('div', {}, h('p', {}, `Version ${ui.update} is ready.`), h('p', { class: 'hint', id: 'updating' }, ui.updating ?? UPDATE_HINT)),
+      btn('Update', 'update', { class: 'ghost', disabled: ui.updating !== null })) : null,
     h('h2', {}, 'Today'),
     h('div', { class: 'set' },
       h('div', {}, 'Confessions in focus', h('p', { class: 'hint' }, 'They stay until you swap them.')),
@@ -205,7 +208,8 @@ const settingsScreen = () => [
     h('div', { class: 'btns' }, btn('Export', 'export', { class: 'ghost' }), btn('Import', 'import', { class: 'ghost' })),
     h('input', { type: 'file', id: 'file', accept: '.json,application/json', hidden: true }),
     h('p', { class: 'hint' }, drive.state.email ? 'You can also export a copy to keep yourself.' : 'Your confessions are kept only on this device. Export a copy now and then, or to move them to another one.'),
-    h('p', { class: 'hint' }, `HomoLogo ${APP_VERSION}`)),
+    h('p', { class: 'hint' }, `HomoLogo ${APP_VERSION}`),
+    native.isApp && !ui.update ? btn('Check for updates', 'checkUpdate', { class: 'ghost' }) : null),
 ];
 
 /** Is sync waiting for the person? Then the Settings tab gets a dot. */
@@ -525,6 +529,28 @@ const ACTIONS = {
     native.giveFile(`homologo-${new Date().toLocaleDateString('sv')}.json`, JSON.stringify(m.exportDoc(store.doc, now()), null, 1))
       .catch(() => toast('The export did not work. Please try again.')),
   import: () => $('#file').click(),
+  async checkUpdate() {
+    const reached = await checkUpdate(true);
+    if (!ui.update) toast(reached ? 'You have the newest version.' : 'GitHub can’t be reached. Please try again later.');
+  },
+  async update() {
+    const say = (text) => { ui.updating = text; const p = $('#updating'); if (p) p.textContent = text; };
+    say('Downloading…');
+    render();
+    let problem = null;
+    try {
+      await native.update(`https://github.com/${REPO}/releases/latest/download/homologo.apk`, (n) => say(n < 100 ? `Downloading… ${n}%` : 'Installing…'));
+    } catch (e) {
+      problem = {
+        ALLOW: 'Android has to let HomoLogo install updates. Tap Update again and switch it on.',
+        CANCELLED: 'The update was cancelled.',
+        DOWNLOAD: 'The download did not work. Please try again.',
+      }[e.code] ?? 'Android could not install the update.';
+    }
+    ui.updating = null;
+    if (ui.tab === 'settings' && $('#shade').hidden) render();
+    if (problem) toast(problem);
+  },
 };
 
 async function importFile(file) {
@@ -573,22 +599,23 @@ addEventListener('resize', () => { const p = $('#pan'); if (p) p.scrollLeft = ui
 
 // ---------- updates of the app itself
 
-/** Once a day the Android app asks GitHub for the newest version number. Nothing about you is sent. */
-async function checkUpdate() {
-  if (!native.isApp) return;
+/** Once a day, or when asked, the Android app gets the newest version number from GitHub. Nothing about you is sent. True when it is known. */
+async function checkUpdate(force = false) {
+  if (!native.isApp) return false;
   let seen = {};
   try { seen = JSON.parse(localStorage.getItem('update')) ?? {}; } catch { /* first time */ }
-  if (!(now() - seen.at < DAY)) {
+  if (force || !(now() - seen.at < DAY)) {
     try {
       const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`);
-      if (!res.ok) return;
+      if (!res.ok) return false;
       seen = { at: now(), tag: (await res.json()).tag_name };
       localStorage.setItem('update', JSON.stringify(seen));
-    } catch { return; } // offline: try again next time
+    } catch { return false; } // offline: try again next time
   }
-  if (!seen.tag || !m.isNewer(seen.tag, APP_VERSION)) return;
+  if (!seen.tag || !m.isNewer(seen.tag, APP_VERSION)) return true;
   ui.update = seen.tag.replace(/^v/, '');
   if ($('#shade').hidden) render();
+  return true;
 }
 
 /** The app is on screen again, perhaps hours later. */

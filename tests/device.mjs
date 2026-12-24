@@ -13,24 +13,28 @@ mkdirSync('shots', { recursive: true });
 const shot = (n) => writeFileSync(`shots/${n}.png`, adb('exec-out', 'screencap', '-p'));
 
 sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
-sh(`am start -n ${PKG}/.MainActivity`);
-// Connecting while the page is still loading can leave us holding a page that is gone, so give
-// the app time to start, and connect again if its first screen cannot be seen.
 let device, page;
-for (let attempt = 1; ; attempt++) {
-  await wait(8000);
-  try {
-    [device] = await _android.devices({ omitDriverInstall: true });
-    page = await (await device.webView({ pkg: PKG }, { timeout: 60_000 })).page();
-    page.setDefaultTimeout(20_000);
-    await page.waitForSelector('.empty', { timeout: 10_000 });
-    break;
-  } catch (e) {
-    if (attempt === 3) throw e;
-    console.log('connecting again:', e.message.split('\n')[0]);
-    await device?.close().catch(() => {});
+/** Start the app and take hold of its page, once `sign` can be seen. */
+async function start(sign) {
+  sh(`am start -n ${PKG}/.MainActivity`);
+  // Connecting while the page is still loading can leave us holding a page that is gone, so give
+  // the app time to start, and connect again if its first screen cannot be seen.
+  for (let attempt = 1; ; attempt++) {
+    await wait(8000);
+    try {
+      [device] = await _android.devices({ omitDriverInstall: true });
+      page = await (await device.webView({ pkg: PKG }, { timeout: 60_000 })).page();
+      page.setDefaultTimeout(20_000);
+      await page.waitForSelector(sign, { timeout: 10_000 });
+      return;
+    } catch (e) {
+      if (attempt === 3) throw e;
+      console.log('connecting again:', e.message.split('\n')[0]);
+      await device?.close().catch(() => {});
+    }
   }
 }
+await start('.empty');
 await wait(1500);
 shot('1-empty');
 
@@ -83,5 +87,23 @@ await page.click('[data-tab=today]');
 assert.equal(await page.textContent('#stat'), '0 of 1 spoken', 'the reminder started a fresh round');
 shot('5-fresh-round');
 assert.ok(!shown(), 'the reminder is gone once the app is open');
-console.log('device ok, reminder at', at);
+console.log('reminder at', at);
+
+// Update the app from inside the app, to the same build with a higher version number.
+const version = () => sh(`dumpsys package ${PKG}`).match(/versionName=(\S+)/)[1];
+const install = (url) => page.evaluate((u) => window.Capacitor.Plugins.Updater.install({ url: u }).then(() => 'done', (e) => e.code), url);
+sh(`appops set ${PKG} REQUEST_INSTALL_PACKAGES allow`);
+assert.equal(await install('file:///no/such.apk'), 'DOWNLOAD', 'a failed download is reported');
+adb('push', process.env.UPDATE_APK, '/data/local/tmp/update.apk');
+sh(`run-as ${PKG} cp /data/local/tmp/update.apk cache/update.apk`);
+const old = version();
+install(`file:///data/data/${PKG}/cache/update.apk`).then((r) => console.log('install answered:', r), () => {}); // the app closes
+for (let i = 0; i < 30 && version() === old; i++) await wait(2000);
+shot('6-updating');
+assert.equal(version(), '99.0.0', `updated from ${old}`);
+await device.close().catch(() => {});
+await start('.day .say');
+assert.match(await page.textContent('.day .say'), /my shepherd/, 'the confessions are still there');
+shot('7-updated');
+console.log('device ok, updated from', old, 'to', version());
 await device.close();
