@@ -38,6 +38,6 @@ Each push builds the app and waits for a real reminder on an Android emulator.
 
 The app updates itself: Settings offers the newest GitHub release and Android installs it over the old one (`Updater.java`).
 
-**To release:** set the version in `package.json` and `www/js/config.js`, commit, then `git tag v1.2.3 && git push origin main v1.2.3`. GitHub signs the APK with the key in the repo secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`. Android only accepts updates signed with that same key.
+**To release:** set the version in `package.json` and `www/js/config.js`, and get that onto `main`. Then open [Actions → Android](https://github.com/CianSteenkamp96/homologo/actions/workflows/android.yml) and tap **Run workflow**. (Pushing a tag does the same: `git tag v1.2.3 && git push origin v1.2.3`.) GitHub signs the APK with the key in the repo secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`. Android only accepts updates signed with that same key.
 
 Fonts: Spectral and Figtree, under the SIL Open Font License (see `www/fonts`).
