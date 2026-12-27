@@ -49,6 +49,7 @@ shot('2-spoken');
 
 await page.click('[data-tab=settings]');
 await page.click('[data-do=remAdd]');
+await page.waitForSelector('[data-time]'); // it is drawn once it has been saved
 const time = await page.evaluate(() => {
   const d = new Date(Date.now() + 2 * 60_000);
   const el = document.querySelector('[data-time]');
