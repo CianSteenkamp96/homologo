@@ -116,6 +116,22 @@ async function web() {
   await a.tap('dismiss');
   assert.equal((await a.slots())[0], null);
   await a.page.locator('.day').first().locator('[data-do=pick]').click();
+  // the chooser searches words and references, and only what is not in Today
+  const choices = a.page.locator('#choices .row');
+  assert.equal(await choices.count(), 2);
+  await a.page.evaluate(() => Promise.all(document.querySelector('#sheet').getAnimations().map((x) => x.finished)));
+  const top = (await a.page.locator('#find').boundingBox()).y;
+  await a.page.fill('#find', ' PS 23 ');
+  assert.equal(await choices.count(), 1);
+  assert.match(await choices.innerText(), /shepherd/);
+  assert.equal((await a.page.locator('#find').boundingBox()).y, top);
+  await a.shot('choose-search');
+  await a.page.fill('#find', 'new creation');
+  assert.equal(await choices.count(), 0);
+  await has(a, '#choices', /No confession matches that/);
+  await a.page.fill('#find', '');
+  assert.equal(await choices.count(), 2);
+  await a.page.fill('#find', 'MERCIES');
   await a.page.locator('#sheet .row', { hasText: 'mercies' }).click();
   assert.equal((await a.slots())[0], 'His mercies are new this morning.');
 

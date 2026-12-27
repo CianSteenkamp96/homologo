@@ -61,6 +61,9 @@ export const addSlot = (doc, now) => (doc.focus.slots.length < MAX_SLOTS ? withS
 export const removeSlot = (doc, i, now) =>
   doc.focus.slots.length > 1 ? withSlots(doc, slotsOf(doc).filter((_, k) => k !== i), now) : doc;
 
+/** Does the search text appear in the words or the reference? */
+export const matches = (x, q) => `${x.text} ${x.ref}`.toLowerCase().includes(q.trim().toLowerCase());
+
 /** Confessions not in Today, least recently spoken first. */
 export function resting(doc) {
   const inFocus = new Set(slotsOf(doc));

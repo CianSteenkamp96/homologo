@@ -38,6 +38,12 @@ test('swap, dismiss and moving within Today', () => {
   assert.deepEqual(m.slotsOf(doc), ['c3', 'c4', null], 'never in two places');
 });
 
+test('search looks in the words and the reference', () => {
+  const x = { text: 'The Lord is my shepherd', ref: 'Ps 23:1' };
+  for (const q of ['', ' SHEPHERD ', 'ps 23']) assert.equal(m.matches(x, q), true);
+  assert.equal(m.matches(x, 'mercy'), false);
+});
+
 test('surprise never picks from Today and favours the least recently spoken', () => {
   let doc = make(6);
   doc = m.speak(doc, 'c4', at(7));

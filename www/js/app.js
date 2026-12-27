@@ -118,16 +118,23 @@ function todayScreen() {
 
 function libraryRows() {
   const stats = m.statsOf(store.doc);
-  const q = ui.q.trim().toLowerCase();
   const inToday = new Set(m.slotsOf(store.doc));
   const last = (x) => stats.get(x.id)?.last ?? 0;
   const all = m.liveItems(store.doc);
   const list = all
-    .filter((x) => `${x.text} ${x.ref}`.toLowerCase().includes(q))
+    .filter((x) => m.matches(x, ui.q))
     .sort((a, b) => (ui.sort === 'new' ? b.made - a.made : last(a) - last(b) || a.made - b.made));
-  if (!list.length) return [h('p', { class: 'hint', style: 'padding:24px 0' }, all.length ? 'No confession matches that.' : 'Your library is empty. Write your first confession with the plus button.')];
+  if (!list.length) return [none(all.length ? NO_MATCH : 'Your library is empty. Write your first confession with the plus button.')];
   return list.map((x) => row(x, stats, 'edit', { 'data-id': x.id }, inToday.has(x.id)));
 }
+/** What can go into place i of Today, narrowed by the search. */
+function choiceRows(i, q) {
+  const stats = m.statsOf(store.doc);
+  const list = m.resting(store.doc).filter((x) => m.matches(x, q));
+  return list.length ? list.map((x) => row(x, stats, 'take', { 'data-i': i, 'data-id': x.id })) : [none(NO_MATCH)];
+}
+const NO_MATCH = 'No confession matches that.';
+const none = (text) => h('p', { class: 'hint', style: 'padding:24px 0' }, text);
 const row = (x, stats, action, props, today = false) =>
   btn([h('span', { class: 'say' }, x.text), h('small', {}, h('span', {}, `${x.ref ? `${x.ref} · ` : ''}${history(x.id, stats)}`), today ? h('span', { class: 'tag' }, 'Today') : null)], action, { class: 'row', ...props });
 
@@ -443,8 +450,10 @@ const ACTIONS = {
     if (id) put(i, id, 'A new one is in Today');
   },
   pick({ i }) {
-    const stats = m.statsOf(store.doc);
-    openSheet(h('h2', {}, 'Choose one'), m.resting(store.doc).map((x) => row(x, stats, 'take', { 'data-i': i, 'data-id': x.id })));
+    openSheet(
+      h('h2', {}, 'Choose one'),
+      h('input', { class: 'f', id: 'find', type: 'search', placeholder: 'Search words or reference', 'aria-label': 'Search words or reference', 'data-i': i }),
+      h('div', { id: 'choices' }, choiceRows(i, '')));
   },
   take: ({ i, id }) => put(i, id, 'Moved into Today'),
   dismiss: ({ i }) => put(i, null, 'Back in your library'),
@@ -579,6 +588,10 @@ document.addEventListener('input', ({ target: t }) => {
   if (t.id === 'q') ui.q = t.value;
   if (t.id === 'sort') ui.sort = t.value;
   if (t.id === 'q' || t.id === 'sort') $('#list').replaceChildren(...libraryRows());
+  if (t.id === 'find') {
+    $('#choices').replaceChildren(...choiceRows(Number(t.dataset.i), t.value));
+    $('#choices').scrollTop = 0;
+  }
 });
 document.addEventListener('change', ({ target: t }) => {
   if (t.dataset.time && t.value) changeReminder(t.dataset.time, () => ({ time: t.value }));
