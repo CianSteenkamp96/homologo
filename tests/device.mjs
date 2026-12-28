@@ -16,10 +16,11 @@ sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
 let device, page;
 /** Start the app and take hold of its page, once `sign` can be seen. */
 async function start(sign) {
-  sh(`am start -n ${PKG}/.MainActivity`);
   // Connecting while the page is still loading can leave us holding a page that is gone, so give
-  // the app time to start, and connect again if its first screen cannot be seen.
+  // the app time to start. Connecting again to the same page does not help, so restart the app
+  // if its first screen cannot be seen.
   for (let attempt = 1; ; attempt++) {
+    sh(`am start -n ${PKG}/.MainActivity`);
     await wait(8000);
     try {
       [device] = await _android.devices({ omitDriverInstall: true });
@@ -29,8 +30,9 @@ async function start(sign) {
       return;
     } catch (e) {
       if (attempt === 3) throw e;
-      console.log('connecting again:', e.message.split('\n')[0]);
+      console.log('starting again:', e.message.split('\n')[0]);
       await device?.close().catch(() => {});
+      sh(`am force-stop ${PKG}`);
     }
   }
 }
